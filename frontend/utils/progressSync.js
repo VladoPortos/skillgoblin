@@ -81,9 +81,11 @@ export function createProgressSync({ read, write, storage, key, recoveryPrefix, 
       // was in flight. Its work is never removed by the old acknowledgement.
       if (!claim && ((current?.owner && current.owner !== owner) || (heldRecord && !current))) return false;
       if (disposed && !current) return false;
-      if (dirty()) storage?.setItem(key,JSON.stringify({base,desired,patch:pendingPatch(),owner,updatedAt:Date.now(),released}));
+      const patch = pendingPatch();
+      const changed = Object.keys(patch).length > 0;
+      if (changed) storage?.setItem(key,JSON.stringify({base,desired,patch,owner,updatedAt:Date.now(),released}));
       else storage?.removeItem(key);
-      heldRecord = !!storage && dirty();
+      heldRecord = !!storage && changed;
       return !!storage;
     } catch { onState('storage-error'); return false; }
   }
@@ -120,8 +122,11 @@ export function createProgressSync({ read, write, storage, key, recoveryPrefix, 
     if (!ready || disposed) return;
     refreshOwnership();
     releaseRequested = false;
-    desired = clone(data); persist();
-    if (state !== 'error') report(dirty() ? 'pending' : 'saved');
+    desired = clone(data);
+    // On a successful write persist already computed the full patch. Retain
+    // the in-memory check if storage failed or ownership changed.
+    const changed = persist() ? heldRecord : dirty();
+    if (state !== 'error') report(changed ? 'pending' : 'saved');
   }
   async function refreshBase() {
     const latest = await read();

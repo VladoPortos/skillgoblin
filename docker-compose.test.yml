@@ -34,7 +34,7 @@ services:
       - test_content:/app/data/content
       - test_branding:/app/data/branding
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/users >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/status/health >/dev/null 2>&1 || exit 1"]
       interval: 2s
       timeout: 3s
       retries: 30

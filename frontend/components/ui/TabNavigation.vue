@@ -1,17 +1,21 @@
 <template>
-  <div class="px-4 sm:px-0 border-b border-gray-200 dark:border-gray-700">
-    <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-      <button
-        v-for="tab in tabs"
-        :key="tab.id"
-        @click="$emit('select-tab', tab.id)"
-        class="py-4 px-1 border-b-2 font-medium text-sm"
-        :class="activeTab === tab.id ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300 dark:hover:border-gray-600'"
-      >
-        {{ tab.name }}
-      </button>
-    </nav>
-  </div>
+  <nav class="w-full sm:w-auto -mb-px flex justify-between sm:justify-start gap-1 sm:gap-7" aria-label="Course views">
+    <button
+      v-for="tab in tabs" :key="tab.id" type="button"
+      :aria-pressed="activeTab === tab.id"
+      @click="$emit('select-tab', tab.id)"
+      class="flex items-center justify-center gap-2 min-h-11 py-2.5 sm:py-3 border-b-2 font-semibold text-xs min-[380px]:text-[13px] sm:text-sm"
+      :class="activeTab === tab.id ? 'border-primary-600 dark:border-primary-400 text-primary-700 dark:text-primary-300' : 'border-transparent text-gray-600 hover:text-gray-950 dark:text-gray-400 dark:hover:text-white'"
+    >
+      <svg class="hidden sm:block size-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path v-if="tab.id === 'all'" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+        <path v-if="tab.id === 'inProgress'" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM10 8l6 4-6 4Z" />
+        <path v-if="tab.id === 'favorites'" d="m12 2 3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1Z" />
+        <path v-if="tab.id === 'completed'" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM8 12l3 3 5-6" />
+      </svg>
+      {{ tab.name }}
+    </button>
+  </nav>
 </template>
 
 <script setup>

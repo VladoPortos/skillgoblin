@@ -1,10 +1,11 @@
 <template>
-  <div class="bg-black dark:bg-gray-900 rounded-lg overflow-hidden">
+  <div class="bg-black rounded-xl overflow-hidden">
     <div class="aspect-video relative">
       <video
         v-if="src"
         ref="player"
-        class="w-full h-full"
+        class="absolute inset-0 w-full h-full"
+        @focus="showNativeControlsTemporarily"
         :controls="nativeControlsVisible"
         crossorigin="anonymous"
         playsinline
@@ -27,7 +28,7 @@
         @loadstart="onLoadStart"
         @loadedmetadata="onLoadedMetadata"
       >
-        <source :key="src" :src="src" type="video/mp4">
+        <source :key="src" :src="src" type="video/mp4" @error="onError">
         <track
           v-if="subtitleSrc"
           ref="subtitleTrack"
@@ -81,7 +82,7 @@
     </div>
     <div
       v-if="src"
-      class="flex flex-wrap items-center gap-3 px-3 py-2 bg-gray-800 text-gray-200 text-sm"
+      class="flex flex-wrap items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 bg-gray-800 text-gray-100 text-sm [color-scheme:dark]"
       data-testid="player-controls"
     >
       <div
@@ -106,10 +107,10 @@
         </button>
       </div>
       <label class="flex items-center gap-1">
-        <span class="text-xs uppercase tracking-wide text-gray-400">Speed</span>
+        <span class="sr-only sm:not-sr-only text-gray-300">Speed</span>
         <select
           data-testid="player-speed"
-          class="bg-gray-900 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+          class="bg-gray-900 border border-gray-600 rounded-md pl-2 pr-7 py-1 text-sm min-h-9 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
           :value="playbackRate"
           @change="onRateChange"
         >
@@ -124,7 +125,7 @@
         v-if="pipSupported"
         type="button"
         data-testid="player-pip"
-        class="inline-flex items-center gap-1 px-2 py-1 rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 text-xs"
+        class="inline-flex items-center gap-1 px-2 min-h-9 rounded-md border focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 text-xs"
         :class="isPipActive ? 'border-primary-400 bg-primary-700/30' : 'border-gray-600 hover:border-gray-400'"
         :aria-pressed="isPipActive"
         :title="isPipActive ? 'Exit picture-in-picture' : 'Picture-in-picture'"
@@ -139,14 +140,22 @@
       <button
         type="button"
         data-testid="start-from-beginning"
-        class="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-600 hover:border-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 text-xs"
+        class="ml-auto inline-flex items-center gap-1 px-2 min-h-9 rounded-md border border-gray-600 hover:border-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 text-xs"
         title="Restart this video from the beginning"
         @click="$emit('start-from-beginning')"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
         </svg>
-        Start from beginning
+        <span class="hidden sm:inline">Start from beginning</span><span class="sm:hidden">Restart</span>
+      </button>
+      <button type="button" class="hidden lg:inline-flex gap-1.5 items-center min-h-9 px-2.5 rounded-md border border-gray-600 text-xs hover:bg-gray-700"
+        :aria-pressed="wide" aria-label="Wide player" @click="$emit('toggle-wide')">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <path v-if="wide" d="M16 5v14" />
+        </svg>
+        {{ wide ? 'Show sidebar' : 'Wide player' }}
       </button>
     </div>
   </div>
@@ -170,6 +179,7 @@ import {
 } from '../../utils/textTracks.js';
 
 const props = defineProps({
+  wide: Boolean,
   src: { type: String, default: '' },
   autoplay: { type: Boolean, default: false },
   currentTime: { type: Number, default: 0 },
@@ -179,7 +189,7 @@ const props = defineProps({
   placeholderText: { type: String, default: 'Select a video to start' },
 });
 
-const emit = defineEmits(['timeupdate', 'ended', 'pause', 'seeked', 'loadedmetadata', 'start-from-beginning']);
+const emit = defineEmits(['timeupdate', 'ended', 'pause', 'seeked', 'loadedmetadata', 'start-from-beginning', 'toggle-wide']);
 
 const player = ref(null);
 const subtitleTrack = ref(null);
@@ -256,9 +266,10 @@ watch(() => props.src, (newSrc, oldSrc) => {
   isBuffering.value = false;
   trackOptions.value = [];
   selectedTrackId.value = '';
+  nativeControlsVisible.value = true;
   player.value.pause();
   player.value.load();
-}, { immediate: true });
+}, { flush: 'post' });
 
 // Attach the addtrack listener once the <video> element actually mounts.
 // The element is gated by `v-if="src"`, so it appears only after the parent
@@ -294,7 +305,7 @@ function onLoadedMetadata(event) {
   }
   refreshTrackOptions();
   if (props.autoplay && player.value) {
-    try { player.value.play(); } catch {}
+    play();
   }
   emit('loadedmetadata', event);
 }
@@ -381,11 +392,18 @@ function onEnded(event) {
   emit('ended', event);
 }
 
+function play() {
+  // A second selection or a pause can legitimately interrupt play().
+  player.value?.play()?.catch(error => {
+    if (error.name !== 'AbortError' && error.name !== 'NotAllowedError') onError();
+  });
+}
+
 function togglePlayback() {
   if (!player.value) return;
   nativeControlsVisible.value = true;
   try {
-    if (player.value.paused || player.value.ended) player.value.play();
+    if (player.value.paused || player.value.ended) play();
     else player.value.pause();
   } catch {}
 }
@@ -526,7 +544,7 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  play() { if (player.value) player.value.play(); },
+  play,
   pause() { if (player.value) player.value.pause(); },
   getCurrentTime() { return player.value ? player.value.currentTime : 0; },
   getDuration() { return player.value ? player.value.duration : 0; },

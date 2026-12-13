@@ -2,7 +2,7 @@ import fs from 'fs';
 import { recordScanError } from './scanDiagnostics.js';
 import path from 'path';
 import chokidar from 'chokidar';
-import { getContentDir, generateCourseId } from './courseHelpers';
+import { getContentDir, generateCourseId, VIDEO_EXTENSIONS } from './courseHelpers';
 import { generateCourseJson } from './courseGenerator';
 import { saveCourseToDb, removeCourseFromDb, getCoursesWithDirectories } from './courseDatabase';
 import { getDb } from './db';
@@ -372,6 +372,16 @@ let stopping = false;
 const pendingAddDirTimers = new Map();
 const pendingCourses = new Set();
 const watchers = new Set();
+export function getWatcherConfiguration() {
+  const watcher = [...watchers].find(instance => !instance.closed);
+  if (!watcher) return { watcherMode: 'disabled', watcherIntervalMs: 0 };
+  const { usePolling, interval } = watcher.options;
+  return {
+    watcherMode: usePolling ? 'polling' : 'native',
+    watcherIntervalMs: usePolling ? interval : null
+  };
+}
+
 function enqueue(work) {
   const result = queue.then(() => stopping ? undefined : work());
   queue = result.catch(error => recordScanError('(queue)', error));
@@ -387,14 +397,40 @@ export const scanCoursesOnStartup = (forceRescan = false, preserveMetadata = tru
   return fullScan;
 };
 
-export const setupFileWatcher = (pollingInterval = 60000) => {
+// An explicit positive interval keeps polling available for SMB/NFS and
+// container mounts that don't forward change events. Local disks can sleep.
+export function watcherInterval(value) {
+  if (value == null || value.trim() === '') return undefined;
+  const interval = Number(value);
+  if (!Number.isInteger(interval) || interval < 0 || interval > 2147483647) {
+    console.warn('Invalid CHOKIDAR_POLLING_INTERVAL. File watcher disabled.');
+    return 0;
+  }
+  return interval;
+}
+
+function ignoreLibraryPath(filename, stats) {
+  if (/(^|[/\\])\./.test(filename)) return true;
+  if (!stats?.isFile()) return false;
+  // Downloads are listed on demand. Only changes to inputs used by the
+  // scanner can affect the catalog. Keep watching directories for additions.
+  const name = path.basename(filename).toLowerCase();
+  return !VIDEO_EXTENSIONS.has(path.extname(name)) && !name.endsWith('.srt')
+    && name !== 'course.json' && !/^(thumbnail|cover|poster|folder)\.(png|jpe?g|webp)$/.test(name);
+}
+
+export const setupFileWatcher = (pollingInterval) => {
+  if (pollingInterval === 0) return null;
   stopping = false;
   const contentDir = getContentDir();
+  const interval = pollingInterval ?? 60000;
   const watcher = chokidar.watch(contentDir, {
-    ignored: /(^|[/\\])\../, persistent: true, ignoreInitial: true,
+    ignored: ignoreLibraryPath, persistent: true, ignoreInitial: true,
+    // The generator reads root videos and one level of lesson folders.
+    depth: 2,
     // Chokidar otherwise polls videos/images every 300 ms, independently of
     // interval, which overwhelms large libraries on Unraid user shares.
-    usePolling: true, interval: pollingInterval, binaryInterval: pollingInterval
+    usePolling: pollingInterval !== undefined, interval, binaryInterval: interval
   });
   watchers.add(watcher);
   const scheduleRescan = changedPath => {
@@ -420,7 +456,10 @@ export const setupFileWatcher = (pollingInterval = 60000) => {
     }, 2000));
   };
   for (const event of ['add', 'change', 'unlink', 'addDir', 'unlinkDir']) watcher.on(event, scheduleRescan);
-  watcher.on('error', error => recordScanError('(watcher)', error));
+  watcher.on('error', error => {
+    recordScanError('(watcher)', error);
+    console.error('Library watcher failed. Rescan manually or configure CHOKIDAR_POLLING_INTERVAL.', error.message);
+  });
   return watcher;
 };
 export async function closeCourseWatchers() {

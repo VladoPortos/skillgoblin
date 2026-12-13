@@ -1,6 +1,8 @@
 # Library indexing and media diagnostics
 
-Open **Admin Panel → Diagnostics** to inspect the resolved content directory and database path, watcher polling interval, scan counters, missing-course count, and recent scan errors. Refresh reloads the current state. Only active administrators can access this endpoint or probe media.
+Open **Admin Panel → Diagnostics** to inspect the resolved content directory and database path, active file watcher mode, scan counters, missing-course count, and recent scan errors. Refresh reloads the current state. Only active administrators can access this endpoint or probe media.
+
+The default `native` mode listens for filesystem events without scheduled file checks. For a network share or Docker mount that misses changes, set `CHOKIDAR_POLLING_INTERVAL=60000` and recreate the container. Diagnostics will show `polling` and the interval in milliseconds. Use `0` for `disabled` mode if you want to scan only at startup and on demand. Downloadable extras are listed when you open **Files** and do not need continuous monitoring.
 
 Missing course folders are marked unavailable and omitted from catalog results and category counts. Their metadata, thumbnails, and user progress remain in SQLite. Restore the content mount/folder and rescan to make them available again. An empty content mount does not delete saved progress. A missing content root marks all indexed courses unavailable and records the failed scan. Other filesystem failures record an error without deleting records.
 

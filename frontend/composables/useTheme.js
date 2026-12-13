@@ -1,115 +1,59 @@
 import { useSession } from './useSession';
 
-// Module-level once-guard: useTheme() runs in app.vue (which lives for the
-// whole SPA session) and in every ThemeToggle mount — the system-theme
-// listener must only ever be attached once.
-let systemThemeListenerAttached = false;
+// Only the app root owns listeners and reads preferences. Header buttons
+// share the state without fetching it again on every navigation.
+export function useTheme() {
+  const isDark = useState('dark-mode', () => true);
+  const { userId } = useSession();
+  const version = useState('theme-version', () => 0);
 
-export const useTheme = () => {
-  // Theme state
-  const isDark = useState('dark-mode', () => true); // Default to dark mode
-  const { userId } = useSession(); // Get user ID from our session composable
-
-  // Apply theme to document
-  const applyTheme = () => {
-    if (import.meta.client) {
-      if (isDark.value) {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-    }
-  };
-
-  // Fetch the logged-in user's saved theme preference from the server and
-  // apply it. No-op (keeps current theme) on error.
-  const fetchThemePreference = async () => {
-    try {
-      // Server reads the user from the session cookie.
-      const data = await $fetch('/api/users/theme');
-      if (data && !data.error) {
-        isDark.value = data.theme === 'dark';
-        applyTheme();
-      }
-    } catch (error) {
-      console.error('Error fetching theme preference:', error);
-    }
-  };
-
-  // Initialize theme on client-side
-  onMounted(async () => {
-    if (import.meta.client) {
-      if (userId.value) {
-        // Try to get user's saved preference from the server
-        await fetchThemePreference();
-      } else {
-        // No logged in user, check localStorage. Only override the default
-        // dark theme if there is an explicit preference.
-        const userTheme = localStorage.getItem('theme');
-        if (userTheme) {
-          isDark.value = userTheme === 'dark';
-        }
-        applyTheme();
-      }
-
-      // Watch for system theme changes (attached once per app lifetime)
-      if (!systemThemeListenerAttached) {
-        systemThemeListenerAttached = true;
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-          // Only change if user hasn't set a preference
-          if (!localStorage.getItem('theme') && !userId.value) {
-            isDark.value = e.matches;
-            applyTheme();
-          }
-        });
-      }
-    }
-  });
-
-  // Keep the document class in sync with the known state immediately, so a
-  // component calling useTheme() never force-flashes dark over a light theme.
-  if (import.meta.client) {
-    applyTheme();
-  }
-
-  // Toggle theme
-  const toggleTheme = async () => {
+  async function toggleTheme() {
+    version.value++;
     isDark.value = !isDark.value;
-
-    // Save to localStorage for guests
-    localStorage.setItem('theme', isDark.value ? 'dark' : 'light');
-
-    // If user is logged in, save to database
+    const theme = isDark.value ? 'dark' : 'light';
+    try { localStorage.setItem('theme', theme); } catch { /* Storage may be disabled. */ }
     if (userId.value) {
       try {
-        await $fetch('/api/users/theme', {
-          method: 'POST',
-          body: { theme: isDark.value ? 'dark' : 'light' }
-        });
+        await $fetch('/api/users/theme', { method: 'POST', body: { theme } });
       } catch (error) {
         console.error('Error saving theme preference:', error);
       }
     }
+  }
 
-    // Apply changes
-    applyTheme();
-  };
+  return { isDark, toggleTheme };
+}
 
-  // Watch for state changes to apply theme
-  watch(isDark, () => {
-    applyTheme();
-  });
+export function useThemeSync() {
+  const { userId } = useSession();
+  const isDark = useState('dark-mode', () => true);
+  const version = useState('theme-version', () => 0);
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)');
 
-  // Watch for login/logout to update theme
-  watch(userId, async (newUserId) => {
-    if (newUserId && import.meta.client) {
-      // User logged in, fetch their theme preference
-      await fetchThemePreference();
+  function guestPreference() {
+    try { return localStorage.getItem('theme'); } catch { return null; }
+  }
+
+  function onSystemChange(event) {
+    if (!userId.value && !guestPreference()) isDark.value = event.matches;
+  }
+
+  watch(isDark, dark => document.documentElement.classList.toggle('dark', dark), { immediate: true });
+  watch(userId, async id => {
+    const token = ++version.value;
+    if (!id) {
+      const guest = guestPreference();
+      if (guest) isDark.value = guest === 'dark';
+      return;
     }
-  });
+    try {
+      const data = await $fetch('/api/users/theme');
+      if (version.value === token && data?.theme) isDark.value = data.theme === 'dark';
+    } catch (error) {
+      console.error('Error fetching theme preference:', error);
+    }
+  }, { immediate: true });
 
-  return {
-    isDark,
-    toggleTheme
-  };
-};
+  scheme.addEventListener('change', onSystemChange);
+  onBeforeUnmount(() => scheme.removeEventListener('change', onSystemChange));
+}

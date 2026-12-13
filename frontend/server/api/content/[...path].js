@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { LRUCache } from 'lru-cache';
 import path from 'path';
 import { defineEventHandler, getRequestURL, createError, setResponseHeader, getRequestHeaders } from 'h3';
 import zlib from 'zlib';
@@ -10,67 +11,27 @@ import { requireAuth } from '../../utils/authz.js';
 
 const MAX_CHUNK_SIZE = 2 * 1024 * 1024; // 2MB maximum chunk size
 
-// Content chunk cache for faster delivery of frequently accessed chunks
-const contentChunkCache = new Map();
-const CHUNK_CACHE_TTL = 5 * 60 * 1000; // 5 minutes TTL for content chunks
-const MAX_CACHED_CHUNKS = 100; // Maximum number of chunks to keep in cache
-const MAX_CACHED_CHUNK_SIZE = 1024 * 512; // Only cache chunks up to 512KB
-
-// Thumbnail cache to avoid repeated file system operations
-const thumbnailCache = new Map();
-const THUMBNAIL_CACHE_TTL = 10 * 60 * 1000; // 10 minutes TTL for thumbnails
-const MAX_CACHED_THUMBNAILS = 50; // Maximum number of thumbnails to keep in cache
-
-// Clean up stale file handles and content chunks periodically
-setInterval(() => {
-  const now = Date.now();
-  
-  // Clean content chunks
-  for (const [chunkKey, { lastAccessed }] of contentChunkCache.entries()) {
-    if (now - lastAccessed > CHUNK_CACHE_TTL) {
-      contentChunkCache.delete(chunkKey);
-    }
-  }
-  
-  // Clean thumbnail cache
-  for (const [thumbnailKey, { lastAccessed }] of thumbnailCache.entries()) {
-    if (now - lastAccessed > THUMBNAIL_CACHE_TTL) {
-      thumbnailCache.delete(thumbnailKey);
-    }
-  }
-}, 30 * 1000).unref(); // Check every 30 seconds
+// Lazy TTL checks keep idle servers asleep. Both caches also have hard
+// limits so expired entries cannot accumulate between requests.
+const MAX_CACHED_CHUNK_SIZE = 512 * 1024;
+const contentChunkCache = new LRUCache({
+  max: 100, maxSize: 50 * 1024 * 1024, sizeCalculation: data => data.length,
+  ttl: 5 * 60_000, updateAgeOnGet: true
+});
+const thumbnailCache = new LRUCache({
+  max: 50, ttl: 10 * 60_000, updateAgeOnGet: true
+});
 
 // Get content chunk from cache or read from file
 const getContentChunk = async (filePath, fileVersion, start, end) => {
   const chunkKey = `${filePath}:${fileVersion}:${start}-${end}`;
   const chunkSize = end - start + 1;
   
-  // Only use the cache for chunks that aren't too large
   if (chunkSize <= MAX_CACHED_CHUNK_SIZE) {
-    if (contentChunkCache.has(chunkKey)) {
-      const cache = contentChunkCache.get(chunkKey);
-      cache.lastAccessed = Date.now();
-      return cache.data;
-    }
-  
-    // If we've reached the max cached chunks, remove the oldest one
-    if (contentChunkCache.size >= MAX_CACHED_CHUNKS) {
-      let oldestKey = null;
-      let oldestTime = Infinity;
-      
-      for (const [key, { lastAccessed }] of contentChunkCache.entries()) {
-        if (lastAccessed < oldestTime) {
-          oldestTime = lastAccessed;
-          oldestKey = key;
-        }
-      }
-      
-      if (oldestKey) {
-        contentChunkCache.delete(oldestKey);
-      }
-    }
+    const cached = contentChunkCache.get(chunkKey);
+    if (cached) return cached;
   }
-  
+
   // Read the content chunk
   const handle = await fs.promises.open(filePath, 'r');
   let buffer;
@@ -82,14 +43,10 @@ const getContentChunk = async (filePath, fileVersion, start, end) => {
     await handle.close();
   }
   
-  // Store in cache if not too large
-  if (chunkSize <= MAX_CACHED_CHUNK_SIZE) {
-    contentChunkCache.set(chunkKey, { 
-      data: buffer, 
-      lastAccessed: Date.now() 
-    });
+  if (chunkSize <= MAX_CACHED_CHUNK_SIZE && buffer.length === chunkSize) {
+    contentChunkCache.set(chunkKey, buffer);
   }
-  
+
   return buffer;
 };
 
@@ -141,50 +98,18 @@ export default defineEventHandler(async (event) => {
       // Include the request URL's query string in the cache key
       const queryString = event.node.req.url.split('?')[1] || '';
       const cacheKey = `thumbnail:${courseId}:${queryString}`;
-      const now = Date.now();
+      const cached = thumbnailCache.get(cacheKey);
+      const result = cached || await loadThumbnail(db, courseId);
+      if (!cached) thumbnailCache.set(cacheKey, result);
+      const { data: dataToServe, isPlaceholder } = result;
 
-      // 1. Check Thumbnail Cache
-      if (thumbnailCache.has(cacheKey)) {
-        const cachedThumbnail = thumbnailCache.get(cacheKey);
-        cachedThumbnail.lastAccessed = now; // Update access time
-        setResponseHeader(event, 'Content-Type', 'image/png');
-        setResponseHeader(event, 'Content-Length', cachedThumbnail.data.length);
-        // Use no-cache for thumbnails to ensure revalidation
-        setResponseHeader(event, 'Cache-Control', 'private, no-cache, must-revalidate');
-        setResponseHeader(event, 'Pragma', 'no-cache');
-        setResponseHeader(event, 'Expires', '0');
-        setResponseHeader(event, 'X-Content-Source', 'Cache');
-        return cachedThumbnail.data;
-      }
-      
-      // 2/3. Load from DB or fall back to the placeholder
-      const { data: dataToServe, isPlaceholder } = await loadThumbnail(db, courseId);
-
-      // 4. Cache the result (DB data or placeholder)
-      if (thumbnailCache.size >= MAX_CACHED_THUMBNAILS) {
-        // Basic LRU eviction (can be optimized)
-        let oldestKey = null;
-        let oldestTime = Infinity;
-        for (const [key, { lastAccessed }] of thumbnailCache.entries()) {
-          if (lastAccessed < oldestTime) {
-            oldestTime = lastAccessed;
-            oldestKey = key;
-          }
-        }
-        if (oldestKey) {
-          thumbnailCache.delete(oldestKey);
-        }
-      }
-      thumbnailCache.set(cacheKey, { data: dataToServe, lastAccessed: now });
-      
-      // 5. Set Headers and Return Thumbnail/Placeholder
       setResponseHeader(event, 'Content-Type', 'image/png');
       setResponseHeader(event, 'Content-Length', dataToServe.length);
       // Use no-cache for thumbnails to ensure revalidation
       setResponseHeader(event, 'Cache-Control', 'private, no-cache, must-revalidate');
       setResponseHeader(event, 'Pragma', 'no-cache');
       setResponseHeader(event, 'Expires', '0');
-      setResponseHeader(event, 'X-Content-Source', isPlaceholder ? 'Placeholder' : 'Database');
+      setResponseHeader(event, 'X-Content-Source', cached ? 'Cache' : isPlaceholder ? 'Placeholder' : 'Database');
       return dataToServe; // End request handling for thumbnails
     }
     // --- END THUMBNAIL HANDLING ---

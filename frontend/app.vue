@@ -24,5 +24,5 @@ useHead({
 });
 
 // Initialize theme on app load
-useTheme();
+if (import.meta.client) useThemeSync();
 </script>

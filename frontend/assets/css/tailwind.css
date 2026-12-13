@@ -41,3 +41,21 @@
     border-color: var(--color-gray-200, currentColor);
   }
 }
+
+@layer base {
+  html.dark { color-scheme: dark; }
+  button:enabled, select:enabled { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 3px; }
+  .dark :focus-visible { outline-color: var(--color-primary-300); }
+  input, textarea { caret-color: var(--color-primary-500); }
+  ::selection { background: var(--color-primary-200); color: var(--color-primary-950); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

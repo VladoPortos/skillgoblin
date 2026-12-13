@@ -7,9 +7,17 @@
     <p v-if="error" role="alert" class="text-red-400">{{ error }}</p>
     <p v-if="loading" role="status">Loading diagnostics…</p>
     <template v-if="report">
-      <p>{{ report.counts.total }} indexed courses; {{ report.counts.unavailable }} unavailable. Missing courses retain their metadata and progress.</p>
+      <p>{{ report.counts.total }} indexed courses, {{ report.counts.unavailable }} unavailable. Missing courses retain their metadata and progress.</p>
+      <p v-if="report.configuration.watcherMode === 'native'">
+        SkillGoblin listens for file changes. If a network share misses updates, rescan or enable polling.
+      </p>
+      <p v-else-if="report.configuration.watcherMode === 'polling'">
+        SkillGoblin checks the library every {{ report.configuration.watcherIntervalMs / 1000 }} seconds.
+        For local disks, unset <code>CHOKIDAR_POLLING_INTERVAL</code> to use file events.
+      </p>
+      <p v-else>Automatic file watching is off. Rescan after adding or removing courses.</p>
       <dl class="grid gap-2 break-all">
-        <div v-for="(value, key) in report.configuration" :key="key"><dt class="text-gray-400">{{ key }}</dt><dd>{{ value }}</dd></div>
+        <div v-for="(value, key) in report.configuration" :key="key"><dt class="text-gray-400">{{ key }}</dt><dd>{{ value ?? 'Not used' }}</dd></div>
       </dl>
       <p role="status">Scan: {{ report.scan.inProgress ? 'in progress' : report.scan.complete ? 'complete' : 'idle or failed' }} — {{ report.scan.processedCourses }}/{{ report.scan.totalCourses }} courses</p>
       <p v-if="report.scan.error" class="text-red-400">{{ report.scan.error }}</p>

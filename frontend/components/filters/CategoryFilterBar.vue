@@ -1,69 +1,19 @@
 <template>
-  <div>
-    <div class="flex flex-wrap gap-2 mb-4">
-      <button 
-        @click="$emit('select-category', 'all')" 
-        class="px-3 py-1.5 rounded-full text-sm font-medium transition-colors"
-        :class="selectedCategory === 'all' ? 'bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 ring-2 ring-primary-500' : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600'"
-      >
-        All ({{ categoryCounts['all'] || 0 }})
-      </button>
-      <button 
-        v-for="category in categories" 
-        :key="category"
-        @click="$emit('select-category', category)"
-        class="px-3 py-1.5 rounded-full text-sm font-medium transition-colors"
-        :class="[
-          selectedCategory === category ? 'ring-2 ring-offset-1' : 'hover:opacity-90',
-          categoryColors[category] ? categoryColors[category] : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200'
-        ]"
-      >
-        {{ category }} ({{ categoryCounts[category] || 0 }})
-      </button>
-    </div>
-  </div>
+  <select :value="selectedCategory" aria-label="Filter by category"
+    class="min-w-0 sm:max-w-52 rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 pl-3 pr-9 text-sm focus:ring-primary-500 focus:border-primary-500"
+    @change="$emit('select-category', $event.target.value)">
+    <option value="all">All categories</option>
+    <option v-for="category in categories" :key="category" :value="category">
+      {{ category }} ({{ categoryCounts[category] || 0 }})
+    </option>
+  </select>
 </template>
 
 <script setup>
 defineProps({
-  /**
-   * List of available categories to display as filter options
-   */
-  categories: {
-    type: Array,
-    required: true
-  },
-  
-  /**
-   * Currently selected category
-   */
-  selectedCategory: {
-    type: String,
-    default: 'all'
-  },
-  
-  /**
-   * Object containing the count of courses for each category
-   * Example: { 'all': 15, 'javascript': 5, 'python': 10 }
-   */
-  categoryCounts: {
-    type: Object,
-    default: () => ({})
-  },
-  
-  /**
-   * Object containing the styling classes for each category
-   * Example: { 'javascript': 'bg-yellow-100 text-yellow-800', 'python': 'bg-blue-100 text-blue-800' }
-   */
-  categoryColors: {
-    type: Object,
-    default: () => ({})
-  }
+  categories: { type: Array, required: true },
+  selectedCategory: { type: String, default: 'all' },
+  categoryCounts: { type: Object, required: true }
 });
-
-/**
- * Emit events when a category is selected
- * @event select-category - Emitted when a category button is clicked with the category name as payload
- */
 defineEmits(['select-category']);
 </script>

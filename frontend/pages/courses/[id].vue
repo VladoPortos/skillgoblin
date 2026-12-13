@@ -3,19 +3,27 @@
     <CourseHeader
       :course="course"
       :total-videos="totalVideos"
-      :completed-videos-count="completedVideosCount"
-      :course-completion-percentage="courseCompletionPercentage"
+      :can-save="progressHydrated"
       :is-favorite="isFavorite"
       :user="userObject"
       @toggle-favorite="toggleFavorite"
       @mark-completed="markCourseCompleted"
-      @reset-progress="resetCourseProgress"
+      @reset-progress="resetDialog.showModal()"
       @logout="handleLogout"
       @delete="showDeleteConfirm = true"
       @manage="showUserManagement = true"
       @admin="showAdminPanel = true"
       @rescan="showRescanConfirm = true"
     />
+
+    <dialog ref="resetDialog" aria-labelledby="reset-title" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white dark:bg-gray-800 text-inherit p-6 backdrop:bg-black/60">
+      <h2 id="reset-title" class="font-semibold text-xl">Reset course progress?</h2>
+      <p class="my-4 text-sm text-gray-600 dark:text-gray-300 [overflow-wrap:anywhere]">This clears all completed videos and saved positions in {{ course.title }}.</p>
+      <form method="dialog" class="flex justify-end gap-3">
+        <button class="px-4 py-2 rounded-lg border dark:border-gray-600" autofocus>Cancel</button>
+        <button type="button" class="px-4 py-2 rounded-lg bg-red-600 text-white" @click="resetCourseProgress">Reset progress</button>
+      </form>
+    </dialog>
 
     <!-- Delete-account confirmation -->
     <ConfirmationModal
@@ -57,7 +65,7 @@
       @cancel="showRescanConfirm = false"
     />
     
-    <main class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+    <main class="max-w-[1440px] mx-auto py-4 sm:py-6 px-4 sm:px-6 lg:px-8">
       <div
         v-if="courseLoadError"
         role="alert"
@@ -92,136 +100,118 @@
         <span v-if="localSaveWarning">Keep this tab open while retrying; unsaved progress cannot be backed up in this browser.</span>
       </div>
 
-      <!-- Video Player -->
-      <VideoPlayer
-        v-if="!courseLoadError"
-        ref="videoPlayer"
-        class="mb-4"
-        :src="currentVideoUrl"
-        :autoplay="false"
-        :current-time="currentTimeForPlayer"
-        :subtitle-src="subtitleSrc"
-        :subtitle-language="currentVideo?.subtitleLanguage || 'en'"
-        :subtitle-label="currentVideo?.subtitleLabel || currentVideo?.subtitleLanguage || 'en'"
-        @timeupdate="updateProgress"
-        @ended="markAsCompleted"
-        @pause="flushProgressSave"
-        @seeked="flushProgressSave"
-        @loadedmetadata="handleVideoLoaded"
-        @start-from-beginning="startFromBeginning"
-      />
-
-      <!-- Video Info -->
-      <VideoInfo 
-        v-if="currentVideo" 
-        :video="currentVideo" 
-        :video-id="currentVideoId" 
-        :is-completed="!!completedVideos[currentVideoId]" 
-        :progress-percentage="videoProgress[currentVideoId] || 0"
-      />
-      
-      <!-- Lesson search — filters lesson titles AND video titles inside each
-           lesson. While a query is active, every lesson with at least one
-           match is force-expanded (overriding the one-lesson-open accordion
-           behavior) so the user can scan results without extra clicks. -->
-      <div v-if="course.lessons?.length" class="mb-3">
-        <div class="relative">
-          <svg xmlns="http://www.w3.org/2000/svg" class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1 0 6.45 6.45a7.5 7.5 0 0 0 10.2 10.2z" />
-          </svg>
-          <input
-            v-model="lessonSearchQuery"
-            type="search"
-            placeholder="Search lessons..."
-            data-testid="lesson-search-input"
-            aria-label="Search lessons in this course"
-            class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+      <div v-if="!courseLoadError" class="grid items-start gap-6"
+        :class="!widePlayer && course.lessons?.length ? 'lg:grid-cols-[minmax(0,1fr)_minmax(21rem,29%)]' : ''">
+        <section class="min-w-0" aria-label="Video player">
+          <VideoPlayer
+            v-if="course.lessons?.length || !course.id"
+            ref="videoPlayer"
+            :wide="widePlayer"
+            @toggle-wide="widePlayer = !widePlayer"
+            :src="currentVideoUrl"
+            :autoplay="false"
+            :current-time="currentTimeForPlayer"
+            :subtitle-src="subtitleSrc"
+            :subtitle-language="currentVideo?.subtitleLanguage || 'en'"
+            :subtitle-label="currentVideo?.subtitleLabel || currentVideo?.subtitleLanguage || 'en'"
+            @timeupdate="updateProgress"
+            @ended="markAsCompleted"
+            @pause="flushProgressSave"
+            @seeked="flushProgressSave"
+            @loadedmetadata="handleVideoLoaded"
+            @start-from-beginning="startFromBeginning"
           />
-        </div>
-      </div>
+          <div v-else class="rounded-xl bg-white dark:bg-gray-800 p-8 text-center">
+            <h2 class="text-xl font-semibold">This course has no videos yet</h2>
+            <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">You can still browse the course files.</p>
+          </div>
+          <VideoInfo v-if="currentVideo"
+            :video="currentVideo" :lesson-title="currentLesson?.title"
+            :is-completed="!!completedVideos[currentVideoId]"
+            :progress-percentage="Math.round(videoProgress[currentVideoId] || 0)"
+            :has-previous="position > 0" :has-next="position >= 0 && position < totalVideos - 1"
+            @previous="stepVideo(-1)" @next="stepVideo(1)"
+          />
+        </section>
 
-      <!-- Lessons List -->
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm">
-        <div
-          v-if="isLessonSearchActive && filteredLessons.length === 0"
-          data-testid="lesson-search-empty"
-          class="p-6 text-center text-sm text-gray-500 dark:text-gray-400"
-        >
-          No lessons match &ldquo;{{ lessonSearchQuery }}&rdquo;.
-        </div>
-        <div v-for="lesson in filteredLessons" :key="lesson.id" class="border-b last:border-b-0">
-          <button
-            type="button"
-            class="w-full p-4 flex justify-between items-center text-left hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
-            :data-testid="`lesson-toggle-${lesson.id}`"
-            :aria-expanded="String(expandedLessons[lesson.id] || isLessonSearchActive)"
-            :class="isLessonSearchActive ? 'cursor-default' : 'cursor-pointer'"
-            @click="toggleLesson(lesson.id)"
-          >
-            <h3 class="text-lg font-medium text-gray-900 dark:text-white" v-html="highlightMatch(lesson.title)"></h3>
-            <svg
-              v-if="!isLessonSearchActive"
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-5 w-5 transform transition-transform"
-              :class="expandedLessons[lesson.id] ? 'rotate-180' : ''"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          <!-- Video List -->
-          <div v-if="expandedLessons[lesson.id] || isLessonSearchActive" class="bg-gray-50 dark:bg-gray-700 p-4">
-            <div
-              v-for="(video, index) in lesson.videos"
-              :key="`${lesson.id}-${index}`"
-              class="flex items-center hover:bg-gray-100 dark:hover:bg-gray-600 rounded mb-2"
-            >
-              <button
-                type="button"
-                :data-testid="`lesson-video-${lesson.id}-${index}`"
-                class="flex min-w-0 flex-1 items-center py-2 px-4 text-left cursor-pointer rounded focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
-                @click="playVideo(lesson, video, index)"
-              >
-                <div class="mr-3 shrink-0">
-                  <div v-if="completedVideos[getVideoId(lesson,index)]" class="w-5 h-5 bg-green-500 dark:bg-green-400 rounded-full flex items-center justify-center">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <div v-else-if="videoProgress[getVideoId(lesson,index)]" class="w-5 h-5 rounded-full border-2 border-blue-500 dark:border-blue-400 relative">
-                    <div class="absolute inset-0.5 bg-blue-500 dark:bg-blue-400 rounded-full" :style="{
-                      clipPath: `polygon(0 0, 100% 0, 100% ${videoProgress[getVideoId(lesson,index)]}%, 0 ${videoProgress[getVideoId(lesson,index)]}%)`
-                    }"></div>
-                  </div>
-                  <div v-else class="w-5 h-5 rounded-full border-2 border-gray-400 dark:border-gray-500"></div>
-                </div>
-                <span class="flex-grow" v-html="highlightMatch(video.title)"></span>
+        <aside v-if="course.id" aria-label="Course content"
+          class="min-w-0 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+          <div class="p-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-lg font-semibold">Course content</h2>
+              <button type="button" aria-label="View Course Files" @click="openFilesModal"
+                class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-700 dark:text-primary-300 hover:underline min-h-9">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18" />
+                </svg>
+                Files
               </button>
-              <div class="shrink-0 pr-2">
-                <VideoControlButtons
-                  :is-completed="completedVideos[getVideoId(lesson,index)]"
-                  @toggle-completion="toggleVideoCompletionById(getVideoId(lesson,index))"
-                  @reset-progress="resetVideoProgressById(getVideoId(lesson,index))"
-                />
+            </div>
+            <div v-if="totalVideos && progressHydrated" class="mt-2 mb-4">
+              <div class="flex justify-between gap-2 mb-2 tabular-nums text-sm text-gray-600 dark:text-gray-300">
+                <span>{{ completedVideosCount }} of {{ totalVideos }} videos complete</span>
+                <span class="font-semibold">{{ Math.round(courseCompletionPercentage) }}%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div class="h-full bg-emerald-500" :style="{ width: courseCompletionPercentage + '%' }"></div>
+              </div>
+            </div>
+            <input v-if="totalVideos" v-model="lessonSearchQuery" type="search" placeholder="Search lessons..."
+              data-testid="lesson-search-input" aria-label="Search lessons in this course"
+              class="w-full rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-primary-500 focus:border-primary-500" />
+          </div>
+
+          <div ref="lessonList" :class="!widePlayer ? 'lg:max-h-[max(18rem,calc(100dvh-18rem))] lg:overflow-y-auto' : ''">
+            <div v-if="isLessonSearchActive && filteredLessons.length === 0" data-testid="lesson-search-empty"
+              role="status" class="px-4 pb-5 text-sm [overflow-wrap:anywhere]">
+              No lessons match “{{ lessonSearchQuery }}”.
+              <button class="font-semibold underline" @click="lessonSearchQuery = ''">Clear search</button>
+            </div>
+            <div v-for="lesson in filteredLessons" :key="lesson.id" class="border-t dark:border-gray-700">
+              <h3>
+                <button type="button"
+                  class="w-full px-4 py-3.5 flex gap-2 items-center text-left hover:bg-gray-50 dark:hover:bg-gray-700 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-primary-500"
+                  :data-testid="`lesson-toggle-${lesson.id}`" :aria-expanded="!!expandedLessons[lesson.id] || isLessonSearchActive"
+                  :disabled="isLessonSearchActive" @click="toggleLesson(lesson.id)">
+                  <span class="flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]" v-html="highlightMatch(lesson.title)"></span>
+                  <span class="text-xs tabular-nums text-gray-600 dark:text-gray-400">{{ lesson.videos.length }} {{ lesson.videos.length === 1 ? 'video' : 'videos' }}</span>
+                  <svg v-if="!isLessonSearchActive" class="size-4 shrink-0" :class="{ 'rotate-180': expandedLessons[lesson.id] }"
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+              </h3>
+              <div v-if="expandedLessons[lesson.id] || isLessonSearchActive">
+                <div v-for="(video, index) in lesson.videos" :key="getVideoId(lesson,index)"
+                  class="flex items-center pr-2 text-sm"
+                  :class="currentVideoId === getVideoId(lesson,index) ? 'bg-primary-50 text-primary-800 dark:bg-primary-900/60 dark:text-primary-100' : 'hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300'">
+                  <button type="button" :data-testid="`lesson-video-${lesson.id}-${index}`"
+                    :aria-current="currentVideoId === getVideoId(lesson,index) ? 'true' : undefined"
+                    class="flex min-w-0 flex-1 items-center gap-2.5 py-3.5 pl-4 pr-1 text-left aria-current:font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500"
+                    @click="playVideo(lesson, video, index)">
+                    <svg class="size-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path v-if="currentVideoId === getVideoId(lesson,index)" d="M4 3a1 1 0 0 1 1.52-.85l11 7a1 1 0 0 1 0 1.7l-11 7A1 1 0 0 1 4 17Z" fill="currentColor" class="text-primary-600 dark:text-primary-300"/>
+                      <path v-else-if="completedVideos[getVideoId(lesson,index)]" d="m3 10 5 5 9-10" stroke="currentColor" stroke-width="2" class="text-emerald-600 dark:text-emerald-400"/>
+                      <circle v-else cx="10" cy="10" r="7" stroke="currentColor" class="text-gray-500 dark:text-gray-400" stroke-width="1.5"/>
+                    </svg>
+                    <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <span v-html="highlightMatch(video.title)"></span>
+                      <span v-if="videoProgress[getVideoId(lesson,index)] && !completedVideos[getVideoId(lesson,index)]"
+                        class="block text-xs mt-1 tabular-nums">{{ Math.round(videoProgress[getVideoId(lesson,index)]) }}% watched</span>
+                    </span>
+                  </button>
+                  <VideoControlButtons v-if="progressHydrated" :title="video.title"
+                    :is-completed="!!completedVideos[getVideoId(lesson,index)]"
+                    :show-reset-button="!!videoProgress[getVideoId(lesson,index)]"
+                    @toggle-completion="toggleVideoCompletionById(getVideoId(lesson,index))"
+                    @reset-progress="resetVideoProgressById(getVideoId(lesson,index))"
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </aside>
       </div>
-
-      <!-- Files Button -->
-      <div class="mt-8 mb-4 text-center">
-        <button 
-          @click="openFilesModal"
-          class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-md transition duration-150 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-        >
-          View Course Files
-        </button>
-      </div>
-
     </main>
 
     <!-- Course-completion toast: surfaces once per page-mount when the
@@ -243,7 +233,7 @@
       </div>
       <div class="flex-1 text-sm">
         <p class="font-semibold">Course complete</p>
-        <p class="text-gray-300 mt-0.5">{{ completedVideosCount }} / {{ totalVideos }} lessons watched.</p>
+        <p class="text-gray-300 mt-0.5">{{ completedVideosCount }} / {{ totalVideos }} videos watched.</p>
       </div>
       <button
         type="button"
@@ -258,9 +248,10 @@
       </button>
     </div>
 
-    <CourseFilesModal 
-      :visible="showFilesModal" 
-      :course-id="course?.id" 
+    <CourseFilesModal
+      v-if="showFilesModal"
+      :course-id="course.id"
+      :course-title="course.title"
       @close="closeFilesModal"
     />
 
@@ -340,7 +331,9 @@ const completedVideos = ref({});
 const videoProgress = ref({});
 const videoPlayer = ref(null);
 const currentTimeForPlayer = ref(0);
-const courseProgress = ref({});
+const widePlayer = ref(false);
+const resetDialog = ref(null);
+const lessonList = ref(null);
 const showFilesModal = ref(false);
 // Smart-open must wait until BOTH the course payload AND the user-progress
 // fetch have settled, otherwise we would pick the first video with empty
@@ -355,7 +348,6 @@ const localSaveWarning = ref(false);
 let progressSync = null;
 let pageDisposed = false;
 function applySavedData(stored) {
-  courseProgress.value = stored;
   completedVideos.value = stored.completed || {};
   videoProgress.value = stored.progress || {};
   isFavorite.value = stored.favorite || false;
@@ -560,12 +552,23 @@ const subtitleSrc = computed(() => {
   return `/api/content/${courseId}${lessonPath}/${encodeURIComponent(subtitleFilename)}`;
 });
 
-const totalVideos = computed(() => {
-  let count = 0;
-  for (const lesson of course.value.lessons) {
-    count += lesson.videos.length;
+const playlist = computed(() => course.value.lessons.flatMap(lesson =>
+  lesson.videos.map((video, index) => ({ lesson, video, index, id: getVideoId(lesson, index) }))
+));
+const totalVideos = computed(() => playlist.value.length);
+const position = computed(() => playlist.value.findIndex(item => item.id === currentVideoId.value));
+
+// Keep the active row visible within the desktop list without scrolling the
+// whole page away from the video on a small screen.
+watch([currentVideoId, widePlayer], async () => {
+  await nextTick();
+  const list = lessonList.value;
+  const row = list?.querySelector('[aria-current="true"]');
+  if (!row || list.scrollHeight <= list.clientHeight) return;
+  const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (offset < 0 || offset + row.offsetHeight > list.clientHeight) {
+    list.scrollTop += offset - list.clientHeight / 2;
   }
-  return count;
 });
 
 const completedVideosCount = computed(() => {
@@ -736,19 +739,14 @@ function playVideo(lesson, video, videoIndex, autoPlay = true) {
         videoPlayer.value.setCurrentTime(currentTimeForPlayer.value);
       }
     }
-    nextTick(() => {
-      if (videoPlayer.value) {
-        // Our component handles the video source change via props
-        // and will auto-set time via loadedmetadata event
-
-        // Auto-play if requested
-        if (autoPlay) {
-          setTimeout(() => {
-            videoPlayer.value.play();
-          }, 100);
-        }
-      }
+    // Vue has patched the keyed source and the player has called load()
+    // by the next tick. A newer selection or navigation cancels this play.
+    const selected = currentVideoId.value;
+    if (autoPlay) nextTick(() => {
+      if (!pageDisposed && currentVideoId.value === selected) videoPlayer.value?.play();
     });
+  } else if (autoPlay) {
+    videoPlayer.value?.play();
   }
 }
 
@@ -832,7 +830,7 @@ function markAsCompleted() {
   if (transitioning.value) return;
   completedVideos.value[currentVideoId.value] = true;
   saveProgress();
-  playNextVideo();
+  stepVideo(1);
 }
 
 // New function to mark the entire course as completed
@@ -850,6 +848,9 @@ function markCourseCompleted() {
 
 // New function to reset course progress
 function resetCourseProgress() {
+  resetDialog.value.close();
+  videoPlayer.value?.pause();
+  startFromBeginning();
   // Reset completed videos and video progress
   completedVideos.value = {};
   videoProgress.value = {};
@@ -868,6 +869,7 @@ function toggleVideoCompletionById(videoId) {
 
 // New function to reset video progress by ID
 function resetVideoProgressById(videoId) {
+  if (currentVideoId.value === videoId) startFromBeginning();
   videoProgress.value[videoId] = 0;
   
   // Save progress to database
@@ -905,7 +907,6 @@ function buildProgressBody() {
 // trailing edge fires SAVE_INTERVAL_MS after the leading save.
 function scheduleProgressSave() {
   if (!progressHydrated.value || !userId.value || !course.value?.id) return;
-  progressSync?.stage(buildProgressBody().data);
   const now = Date.now();
   const elapsed = now - lastProgressSaveAt;
   if (elapsed >= SAVE_INTERVAL_MS) {
@@ -917,6 +918,7 @@ function scheduleProgressSave() {
     saveProgress();
     return;
   }
+  progressSync?.stage(buildProgressBody().data);
   if (trailingSaveTimer) return;
   trailingSaveTimer = setTimeout(() => {
     lastProgressSaveAt = Date.now();
@@ -968,30 +970,14 @@ function startFromBeginning() {
   }
 }
 
-// Play next video in the current lesson or move to the next lesson
-function playNextVideo() {
-  if (!currentLesson.value || !currentVideo.value) return;
-
-  const currentIndex = currentVideoIndex.value;
-
-  // If there's another video in this lesson, play it
-  if (currentIndex < currentLesson.value.videos.length - 1) {
-    const nextVideo = currentLesson.value.videos[currentIndex + 1];
-    playVideo(currentLesson.value, nextVideo, currentIndex + 1);
-    return;
+function stepVideo(delta) {
+  if (position.value < 0) return;
+  const next = playlist.value[position.value + delta];
+  if (!next) return;
+  if (next.lesson.id !== currentLesson.value?.id || !expandedLessons.value[next.lesson.id]) {
+    expandedLessons.value = { [next.lesson.id]: true };
   }
-
-  // Otherwise, move to the next lesson
-  const currentLessonIndex = course.value.lessons.indexOf(currentLesson.value);
-  if (currentLessonIndex < course.value.lessons.length - 1) {
-    const nextLesson = course.value.lessons[currentLessonIndex + 1];
-    expandedLessons.value[nextLesson.id] = true; // Expand the next lesson
-
-    // Play the first video in the next lesson
-    if (nextLesson.videos && nextLesson.videos.length > 0) {
-      playVideo(nextLesson, nextLesson.videos[0], 0);
-    }
-  }
+  playVideo(next.lesson, next.video, next.index);
 }
 
 function toggleFavorite() {

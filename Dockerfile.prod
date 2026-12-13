@@ -87,10 +87,9 @@ EXPOSE 3000
 # DKL-DI-0006 will flag this as "missing USER" — the trade-off is
 # documented and intentional.
 
-# Liveness probe — uses the same /api/users endpoint and shape that
-# docker-compose.test.yml's healthcheck uses.
+# Check server and database availability without loading profile images.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/api/users >/dev/null 2>&1 || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/api/status/health >/dev/null 2>&1 || exit 1
 
 # ENTRYPOINT + CMD split: the entrypoint always runs (repairs volume
 # perms, drops to `node`, maps APP_* -> NUXT_PUBLIC_BRANDING_*) and then

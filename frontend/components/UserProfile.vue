@@ -4,6 +4,7 @@
       ref="menuTrigger"
       type="button"
       data-testid="user-profile-trigger"
+      :aria-label="user?.name ? `User menu for ${user.name}` : 'User menu'"
       class="flex items-center space-x-2 rounded focus:outline-none focus:ring-2 focus:ring-primary-500"
       aria-haspopup="menu"
       aria-controls="user-profile-menu"
@@ -24,7 +25,7 @@
       <div class="flex items-center space-x-1 text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white">
         <span class="hidden sm:inline truncate max-w-[100px]" :title="user ? user.name : ''">
           {{ user && user.name ? user.name : 'User' }}
-          <small v-if="isUserAdmin" class="text-yellow-400">(admin)</small>
+          <small v-if="isUserAdmin" class="text-amber-700 dark:text-amber-300">(admin)</small>
         </span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
@@ -195,16 +196,7 @@ onUnmounted(() => {
   position: relative;
 }
 
-.avatar-container {
-  transition: transform 0.2s;
-}
-
-.avatar-container:hover {
-  transform: scale(1.05);
-}
-
 .admin-avatar {
-  border: 3px solid #F59E0B;
-  box-shadow: 0 0 10px #F59E0B;
+  border: 2px solid #F59E0B;
 }
 </style>

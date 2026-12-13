@@ -3,7 +3,7 @@ import { defineEventHandler, getQuery, createError } from 'h3';
 import { requireAdmin } from '../../utils/authz.js';
 import { getDb } from '../../utils/db.js';
 import { getContentDir } from '../../utils/courseHelpers.js';
-import { initialScanStatus } from '../../utils/courseWatcher.js';
+import { getWatcherConfiguration, initialScanStatus } from '../../utils/courseWatcher.js';
 import { getScanErrors } from '../../utils/scanDiagnostics.js';
 import { diagnoseCourse } from '../../utils/mediaDiagnostics.js';
 
@@ -21,7 +21,10 @@ export default defineEventHandler(async event => {
     finally { probing = false; }
   }
   return {
-    configuration: { contentDirectory: getContentDir(), contentExists: fs.existsSync(getContentDir()), databasePath: db.name, watcherIntervalMs: parseInt(process.env.CHOKIDAR_POLLING_INTERVAL || '60000', 10), mediaProbeTimeoutMs: 10000 },
+    configuration: {
+      contentDirectory: getContentDir(), contentExists: fs.existsSync(getContentDir()),
+      databasePath: db.name, ...getWatcherConfiguration(), mediaProbeTimeoutMs: 10000
+    },
     scan: { ...initialScanStatus }, errors: getScanErrors(),
     counts: db.prepare('SELECT count(*) AS total, coalesce(sum(available = 0), 0) AS unavailable FROM courses').get(),
     courses: db.prepare('SELECT id, title, available, video_count AS videoCount FROM courses ORDER BY available ASC, title LIMIT 100').all()

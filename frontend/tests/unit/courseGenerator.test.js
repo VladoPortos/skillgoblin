@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -26,6 +26,23 @@ const touch = (relPath) => {
 };
 
 describe('generateLessonsFromFolder', () => {
+  it('uses the directory listing for present and missing subtitles in both layouts', async () => {
+    touch('intro.mp4');
+    touch('intro.srt');
+    touch('Lesson/first.mp4');
+    touch('Lesson/second.mp4');
+    touch('Lesson/second.srt');
+    const access = vi.spyOn(fs.promises, 'access');
+    try {
+      const lessons = await generateLessonsFromFolder(tmpDir);
+      const videos = lessons.flatMap(lesson => lesson.videos);
+      expect(videos.find(v => v.file === 'intro.mp4').subtitle).toBe('intro.vtt');
+      expect(videos.find(v => v.file === 'first.mp4').subtitle).toBeUndefined();
+      expect(videos.find(v => v.file === 'second.mp4').subtitle).toBe('second.vtt');
+      expect(access).not.toHaveBeenCalled();
+    } finally { access.mockRestore(); }
+  });
+
   it('returns empty array for an empty folder', async () => {
     expect(await generateLessonsFromFolder(tmpDir)).toEqual([]);
   });

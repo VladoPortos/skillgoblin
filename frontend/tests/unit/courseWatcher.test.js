@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { once } from 'node:events';
-import { topLevelCoursePath, scanCoursesOnStartup, initialScanStatus, closeCourseWatchers, setupFileWatcher, synchronizeCourseThumbnail } from '../../server/utils/courseWatcher.js';
+import { topLevelCoursePath, scanCoursesOnStartup, initialScanStatus, closeCourseWatchers, setupFileWatcher, synchronizeCourseThumbnail, watcherInterval, getWatcherConfiguration } from '../../server/utils/courseWatcher.js';
 import { getDb } from '../../server/utils/db.js';
 
 let tempDir;
@@ -18,6 +18,14 @@ afterEach(() => {
 });
 
 describe('course watcher routing', () => {
+  it('uses native events by default and respects the explicit disable switch', () => {
+    expect(watcherInterval()).toBeUndefined();
+    expect(watcherInterval('')).toBeUndefined();
+    expect(watcherInterval('60000')).toBe(60000);
+    expect(setupFileWatcher(watcherInterval('0'))).toBeNull();
+    expect(getWatcherConfiguration()).toEqual({ watcherMode: 'disabled', watcherIntervalMs: 0 });
+  });
+
   it.each([
     [undefined, 60000],
     [120000, 120000],
@@ -26,10 +34,19 @@ describe('course watcher routing', () => {
     process.env.CONTENT_DIR = tempDir;
     fs.writeFileSync(path.join(tempDir, 'lesson.mp4'), 'video');
     fs.writeFileSync(path.join(tempDir, 'course.json'), '{}');
+    const lesson = path.join(tempDir, 'A', '01');
+    fs.mkdirSync(lesson, { recursive: true });
+    for (const name of ['test.mp4', 'test.srt', 'notes.pdf']) fs.writeFileSync(path.join(lesson, name), '');
     const watcher = setupFileWatcher(interval);
     try {
       await once(watcher, 'ready');
       expect(watcher.getWatched()[tempDir]).toEqual(expect.arrayContaining(['lesson.mp4', 'course.json']));
+      expect(watcher.options.usePolling).toBe(interval !== undefined);
+      expect(getWatcherConfiguration()).toEqual({
+        watcherMode: interval ? 'polling' : 'native', watcherIntervalMs: interval ?? null
+      });
+      expect(watcher.getWatched()[lesson]).toEqual(expect.arrayContaining(['test.mp4', 'test.srt']));
+      expect(watcher.getWatched()[lesson]).not.toContain('notes.pdf');
       // Chokidar has a separate 300 ms default for binary files. Setting only
       // interval leaves videos polling far faster than the operator requested.
       expect(watcher.options.interval).toBe(expected);

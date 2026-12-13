@@ -48,11 +48,9 @@ services:
       # - SUBTITLE_LANGUAGE=en
       # - SUBTITLE_LABEL=English
 
-      # File-watcher polling interval, milliseconds. Set to 0 to disable
-      # polling entirely (e.g. on Unraid where you don't want drives spun
-      # up by the watcher); rescans then only run on startup or via the
-      # admin panel's "Rescan Database" action.
-      - CHOKIDAR_POLLING_INTERVAL=60000
+      # Use native file events by default. For mounts that don't forward
+      # events, set a polling interval in ms. Set 0 for manual scans only.
+      # - CHOKIDAR_POLLING_INTERVAL=60000
 
       # HTTPS reverse-proxy settings only. Leave both unset for direct LAN HTTP.
       # - TRUST_PROXY_HOPS=1

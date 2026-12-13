@@ -1,43 +1,37 @@
 <template>
-  <div class="bg-white dark:bg-gray-800 p-4 mb-6 rounded-lg shadow-sm border-l-4 border-primary-500 dark:border-primary-400">
-    <div class="flex items-center mb-2">
-      <span class="text-sm font-medium text-primary-600 dark:text-primary-400 mr-2">Now Playing:</span>
-      <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ video?.title || 'No video selected' }}</h2>
-    </div>
-    <div class="mt-2 flex items-center">
-      <div class="flex items-center">
-        <span 
-          v-if="isCompleted" 
-          class="mr-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-400"
-        >
-          Completed
-        </span>
-        <span v-else-if="progressPercentage > 0" class="mr-2 text-sm text-gray-500 dark:text-gray-400">
-          {{ Math.round(progressPercentage) }}% watched
-        </span>
+  <div class="mt-4 sm:mt-5 flex flex-wrap justify-between items-center gap-x-3 gap-y-3">
+    <div class="min-w-0 flex-auto sm:flex-1 [overflow-wrap:anywhere]" aria-live="polite">
+      <h2 class="text-xl sm:text-2xl font-semibold leading-snug text-gray-950 dark:text-white">{{ video.title }}</h2>
+      <div class="mt-1 flex flex-wrap gap-x-2 text-sm text-gray-600 dark:text-gray-400">
+        <span>{{ lessonTitle }}</span>
+        <span v-if="isCompleted || progressPercentage > 0" aria-hidden="true">·</span>
+        <span v-if="isCompleted" class="text-emerald-700 dark:text-emerald-400">Completed</span>
+        <span v-else-if="progressPercentage > 0" class="tabular-nums">{{ Math.round(progressPercentage) }}% watched</span>
       </div>
+    </div>
+    <div class="flex items-center gap-2 w-full sm:w-auto text-sm font-semibold">
+      <button type="button" class="flex-1 flex items-center justify-center gap-1 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 px-3 h-10 disabled:opacity-40"
+        aria-label="Previous video" :disabled="!hasPrevious" @click="$emit('previous')">
+        <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        Previous
+      </button>
+      <button type="button" class="flex-1 flex items-center justify-center gap-1 rounded-lg bg-primary-600 text-white hover:bg-primary-700 px-4 h-10 disabled:opacity-40"
+        aria-label="Next video" :disabled="!hasNext" @click="$emit('next')">
+        Next
+        <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
     </div>
   </div>
 </template>
 
 <script setup>
-// Props for the component
 defineProps({
-  video: {
-    type: Object,
-    default: null
-  },
-  videoId: {
-    type: String,
-    default: ''
-  },
-  isCompleted: {
-    type: Boolean,
-    default: false
-  },
-  progressPercentage: {
-    type: Number,
-    default: 0
-  }
+  video: { type: Object, required: true },
+  lessonTitle: String,
+  isCompleted: Boolean,
+  progressPercentage: Number,
+  hasPrevious: Boolean,
+  hasNext: Boolean
 });
+defineEmits(['previous', 'next']);
 </script>

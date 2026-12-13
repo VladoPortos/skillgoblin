@@ -47,7 +47,10 @@ export function getCourseVideoIds(course) {
 }
 
 export function summarizeCourseProgress(course, stored = {}) {
-  const ids = getCourseVideoIds(course);
+  return summarizeVideoProgress(getCourseVideoIds(course), stored);
+}
+
+export function summarizeVideoProgress(ids, stored = {}) {
   if (ids.length === 0) return { started: false, complete: false, percentage: 0 };
 
   const completed = stored?.completed || {};

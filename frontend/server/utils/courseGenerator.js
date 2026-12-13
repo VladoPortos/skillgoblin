@@ -18,24 +18,38 @@ function stripVideoExt(name) {
   return name.replace(/\.[^.]+$/, '');
 }
 
-// Build a per-video subtitle hint: if `lesson1.srt` exists next to
-// `lesson1.mp4`, return the corresponding `.vtt` filename so the client can
-// request it directly. The content endpoint converts the sibling .srt on
-// demand; clients don't need to know about the .srt.
-async function findSubtitleSibling(videoFilePath) {
-  const dir = path.dirname(videoFilePath);
-  const base = path.basename(videoFilePath, path.extname(videoFilePath));
-  const srtName = `${base}.srt`;
-  const vttName = `${base}.vtt`;
-  const candidate = path.join(dir, srtName);
-  try {
-    await fs.promises.access(candidate);
-    const language = String(process.env.SUBTITLE_LANGUAGE || 'en').trim() || 'en';
-    const label = String(process.env.SUBTITLE_LABEL || language).trim() || language;
-    return { file: vttName, language, label };
-  } catch {
-    return null;
+// Both the course root and lesson folders have already been listed. Avoid
+// an extra filesystem request per video, particularly on network shares.
+async function videosInFolder(folder, entries) {
+  const subtitles = new Set(entries
+    .filter(entry => !entry.isDirectory() && entry.name.toLowerCase().endsWith('.srt'))
+    .map(entry => entry.name));
+  const folded = new Set([...subtitles].map(name => name.toLowerCase()));
+  const language = String(process.env.SUBTITLE_LANGUAGE || 'en').trim() || 'en';
+  const label = String(process.env.SUBTITLE_LABEL || language).trim() || language;
+  const videos = [];
+  for (const entry of entries) {
+    if (entry.isDirectory() || !isVideoFile(entry.name)) continue;
+    const base = stripVideoExt(entry.name);
+    const video = { title: base.replace(/_/g, ' '), file: entry.name };
+    const sibling = base + '.srt';
+    let hasSubtitle = subtitles.has(sibling);
+    // If only the case differs, ask the mounted filesystem whether the
+    // exact path used by the VTT endpoint will resolve.
+    if (!hasSubtitle && folded.has(sibling.toLowerCase())) {
+      try {
+        await fs.promises.access(path.join(folder, sibling));
+        hasSubtitle = true;
+      } catch { /* Distinct names on a case-sensitive filesystem. */ }
+    }
+    if (hasSubtitle) {
+      video.subtitle = base + '.vtt';
+      video.subtitleLanguage = language;
+      video.subtitleLabel = label;
+    }
+    videos.push(video);
   }
+  return videos.sort((a, b) => naturalSort(a, b));
 }
 
 // Function to generate lessons from the folder structure
@@ -46,28 +60,8 @@ export const generateLessonsFromFolder = async (coursePath) => {
   const lessonDirs = items
     .filter((item) => item.isDirectory())
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  const rootVideos = items.filter(
-    (item) => !item.isDirectory() && isVideoFile(item.name),
-  );
-
-  if (rootVideos.length > 0) {
-    const introVideos = await Promise.all(rootVideos.map(async (video) => {
-      const fullPath = path.join(coursePath, video.name);
-      const subtitle = await findSubtitleSibling(fullPath);
-      const entry = {
-        title: stripVideoExt(video.name).replace(/_/g, ' '),
-        file: video.name,
-      };
-      if (subtitle) {
-        entry.subtitle = subtitle.file;
-        entry.subtitleLanguage = subtitle.language;
-        entry.subtitleLabel = subtitle.label;
-      }
-      return entry;
-    }));
-
-    introVideos.sort((a, b) => naturalSort(a, b));
-
+  const introVideos = await videosInFolder(coursePath, items);
+  if (introVideos.length) {
     lessons.push({
       id: 'main-content',
       title: 'Main Content',
@@ -81,24 +75,7 @@ export const generateLessonsFromFolder = async (coursePath) => {
   for (const lessonDir of lessonDirs) {
     const lessonPath = path.join(coursePath, lessonDir.name);
     const lessonEntries = await fs.promises.readdir(lessonPath, { withFileTypes: true });
-    const lessonVideos = await Promise.all(
-      lessonEntries
-        .filter((item) => !item.isDirectory() && isVideoFile(item.name))
-        .map(async (video) => {
-          const fullPath = path.join(lessonPath, video.name);
-          const subtitle = await findSubtitleSibling(fullPath);
-          const entry = {
-            title: stripVideoExt(video.name).replace(/_/g, ' '),
-            file: video.name,
-          };
-          if (subtitle) {
-            entry.subtitle = subtitle.file;
-            entry.subtitleLanguage = subtitle.language;
-            entry.subtitleLabel = subtitle.label;
-          }
-          return entry;
-        }),
-    );
+    const lessonVideos = await videosInFolder(lessonPath, lessonEntries);
 
     if (lessonVideos.length > 0) {
       // Keep old non-empty lesson IDs so existing progress remains attached.
